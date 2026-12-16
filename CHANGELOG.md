@@ -4,6 +4,23 @@ Notable changes to `adr-guard`, especially anything that changes an
 existing decision (`allow`/`ask`/`deny`) for actions that previously
 triggered differently. Versions prior to 0.2.0 predate this file.
 
+## 1.0.0
+
+First stable release. No rule or decision changes since 0.2.0.
+
+### Added
+
+- `adr-guard log` command for viewing the audit trail.
+- Tag-triggered GitHub Release workflow that attaches the npm package
+  tarball, `SHA256SUMS` and the license.
+
+### Changed
+
+- README now documents the security model, known limits and how the
+  project was built (with AI assistance).
+- Dev dependencies updated to resolve a `vitest` advisory
+  (`@vitest/mocker`); no runtime change.
+
 ## 0.2.0
 
 ### Changed — behavior change, not just new coverage
