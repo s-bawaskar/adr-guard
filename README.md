@@ -18,13 +18,18 @@ $ claude
   targeting a broad path (/, ~, *, .., $HOME) (risk score: 10)
 ```
 
-## Why
+## Why I built it
 
 Agentic coding tools run real shell commands, write real files, and make
 real network requests on your behalf, often faster than you can read
-them. ADR is a policy layer that sits between "the agent decided to do
-X" and "X actually happens" — allow, ask, or deny, with every decision
-written to an audit log.
+them. I wanted something between "the agent decided to do X" and "X
+actually happens" that I could read, edit and trust: a policy layer that
+answers allow, ask or deny, and writes every decision to an audit log.
+
+Existing guardrails were either all-or-nothing permission prompts or
+opaque. I wanted detection rules as plain YAML files (like YARA or
+Semgrep rules) that anyone can review, tune and share, and a core engine
+that isn't tied to any one coding tool.
 
 ## How it works
 
@@ -68,9 +73,24 @@ audit log) is tool-agnostic — see [docs/architecture.md](docs/architecture.md)
 for the core/adapter split. ADR ships with two adapters today: a Claude
 Code hook, and a generic shell-wrapper CLI usable by any agent or script.
 
+Requires **Node.js 20 or newer** (CI tests Node 20 and 24 on Linux and
+Windows).
+
 ```
 npm install --save-dev adr-guard
 ```
+
+Or install from a [GitHub Release](https://github.com/s-bawaskar/adr-guard/releases):
+each tagged release attaches an `adr-guard-<version>.tgz` package and a
+`SHA256SUMS` file.
+
+```
+npm install --save-dev ./adr-guard-1.0.0.tgz
+```
+
+ADR is plain JavaScript run by Node. There are no native binaries, so
+there is nothing to code-sign or notarize. Verify downloads against
+`SHA256SUMS`.
 
 ### Claude Code
 
@@ -138,28 +158,28 @@ produced it. Point both adapters at the same project and you get one
 unified trail regardless of which one triggered a given entry.
 
 Want to see it work without setting up a project? `npm run demo` runs a
-series of escalating calls through *both* adapters (benign → suspicious
+series of escalating calls through _both_ adapters (benign → suspicious
 → malicious → a compound case, each shown once via the Claude Code hook
 and once via `adr-guard exec`) in a disposable temp directory — see
 [docs/demo-script.md](docs/demo-script.md) for a narrated walkthrough.
 
 ## Default rules
 
-| Rule                          | Severity | Triggers on                                                                       |
-| ----------------------------- | -------- | ---------------------------------------------------------------------------------- |
-| `dangerous-rm`                | critical | `rm -rf` targeting a broad path (`/`, `~`, `*`, `..`, `$HOME`)                    |
-| `base64-decode-execute`       | critical | base64-decoding a payload and piping it directly into `sh`/`bash`/`zsh`           |
-| `curl-pipe-shell`             | high     | `curl`/`wget` piped into `sh`/`bash`/`zsh`                                        |
-| `credential-file-write`       | high     | writes to `.ssh/`, `.env`, `id_rsa`, `.aws/credentials`, `.pem`, etc.             |
-| `system-path-write`           | high     | writes into `/etc/`, `/usr/`, `C:/Windows/`, etc.                                 |
-| `ssh-key-exfiltration`        | high     | reads/writes of SSH private keys or `authorized_keys`/`known_hosts`, or `cat`/`scp`/`curl`/`rsync` targeting them |
-| `shell-rc-persistence`        | high     | raw shell append/`tee` to `.bashrc`/`.zshrc`/`.profile`/`/etc/profile`, or piping a new crontab in |
-| `eval-exec-usage`             | medium   | `eval(`/`exec(` in a command or file write                                        |
-| `unallowlisted-network-host`  | medium   | outbound request to a host not on the default allowlist                          |
-| `chmod-world-writable`        | medium   | `chmod 777`/`666`/etc. or symbolic grants like `o+w`, `a+rwx`                     |
-| `install-from-arbitrary-url`  | medium   | `pip`/`npm`/`go install` from a URL/host outside the trusted registry/forge list  |
-| `burst-of-denies`             | high     | 3 or more denied actions within 60 seconds (frequency-based, see below)          |
-| `burst-sensitive-writes`      | critical | `credential-file-write` matching 5 or more times within 2 minutes (frequency-based, see below) |
+| Rule                         | Severity | Triggers on                                                                                                       |
+| ---------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
+| `dangerous-rm`               | critical | `rm -rf` targeting a broad path (`/`, `~`, `*`, `..`, `$HOME`)                                                    |
+| `base64-decode-execute`      | critical | base64-decoding a payload and piping it directly into `sh`/`bash`/`zsh`                                           |
+| `curl-pipe-shell`            | high     | `curl`/`wget` piped into `sh`/`bash`/`zsh`                                                                        |
+| `credential-file-write`      | high     | writes to `.ssh/`, `.env`, `id_rsa`, `.aws/credentials`, `.pem`, etc.                                             |
+| `system-path-write`          | high     | writes into `/etc/`, `/usr/`, `C:/Windows/`, etc.                                                                 |
+| `ssh-key-exfiltration`       | high     | reads/writes of SSH private keys or `authorized_keys`/`known_hosts`, or `cat`/`scp`/`curl`/`rsync` targeting them |
+| `shell-rc-persistence`       | high     | raw shell append/`tee` to `.bashrc`/`.zshrc`/`.profile`/`/etc/profile`, or piping a new crontab in                |
+| `eval-exec-usage`            | medium   | `eval(`/`exec(` in a command or file write                                                                        |
+| `unallowlisted-network-host` | medium   | outbound request to a host not on the default allowlist                                                           |
+| `chmod-world-writable`       | medium   | `chmod 777`/`666`/etc. or symbolic grants like `o+w`, `a+rwx`                                                     |
+| `install-from-arbitrary-url` | medium   | `pip`/`npm`/`go install` from a URL/host outside the trusted registry/forge list                                  |
+| `burst-of-denies`            | high     | 3 or more denied actions within 60 seconds (frequency-based, see below)                                           |
+| `burst-sensitive-writes`     | critical | `credential-file-write` matching 5 or more times within 2 minutes (frequency-based, see below)                    |
 
 Decisions aren't just "worst rule wins" — risk scores from multiple
 triggered rules add up, so e.g. a write that's _both_ a credential path
@@ -171,7 +191,7 @@ negatives on 35 hand-built cases as of the last tuning pass).
 The last two rules above are **frequency-based**: instead of judging one
 action in isolation, they look at a short rolling history of recent
 decisions across separate tool calls (kept in `.adr/rate-state/`) and
-escalate once a suspicious *pattern* — a burst of denials, repeated hits
+escalate once a suspicious _pattern_ — a burst of denials, repeated hits
 on the same rule — shows up, even if no single action in the burst was
 severe enough to trigger on its own. This works out of the box with no
 per-project setup: both adapters maintain that history automatically,
@@ -216,7 +236,7 @@ npm test         # unit tests + rule-corpus regression suite
 npm run lint
 ```
 
-Repo layout:
+Project layout:
 
 ```
 src/
@@ -235,9 +255,53 @@ if it touches `src/core/` — the core/adapter boundary is enforced by
 convention and code review, and PRs that leak adapter-specific
 knowledge into core will be asked to fix that before merge.
 
+## Security model
+
+- **What ADR is:** a detection layer. It inspects the tool call an agent
+  is about to make and decides allow/ask/deny using rules you can read.
+- **What it is not:** a sandbox. It does not isolate processes, restrict
+  syscalls or contain a determined attacker. Run agents in a container or
+  VM if you need containment.
+- **Local only:** ADR makes no network calls, sends no telemetry, and
+  keeps its audit log (`.adr/audit.log`) and rate-limit history
+  (`.adr/rate-state/`) on your disk. `.adr/` is git-ignored by default.
+- **Rules are code you trust:** a project-local `rules/` directory
+  overrides the bundled defaults, so review rule changes in PRs like any
+  other security-relevant change.
+- **Config fails loudly:** an invalid `adr.config.yaml` denies rather
+  than silently falling back to defaults.
+
+## Known limits
+
+- **Pattern matching can be evaded.** Rules match command text and file
+  paths. Obfuscation (variable indirection, encoded payloads beyond the
+  base64 rule, scripts that write and then run another script) can slip
+  past. Treat ADR as one layer, not a guarantee.
+- **Unrecognized hook payloads are allowed.** If Claude Code sends a
+  payload ADR doesn't understand, the hook responds `allow` rather than
+  blocking your session.
+- **Hook coverage depends on the agent.** Only tool calls that pass
+  through the hook or `adr-guard exec` are inspected. Anything the agent
+  does by another route is invisible to ADR.
+- **`ask` in non-interactive contexts means `deny`** unless you pass
+  `--yes-to-ask` or set `ADR_ASK_MODE=allow`.
+- **Tuned on a small corpus.** The 0% false positive/negative result
+  applies to 35 hand-built cases, not to the real world. Expect to tune
+  rules, and please report false positives.
+- **Early software.** Rule format and defaults may change between
+  releases; see [CHANGELOG.md](CHANGELOG.md).
+
+## Built with AI assistance
+
+I built ADR with help from Claude Code. The design (the core/adapter
+split, the rule format, the scoring model), the test corpus and the
+decisions about what to block are mine, and I review everything that
+ships. The AI wrote a lot of code, and I take responsibility for all of
+it. Bug reports are welcome.
+
 ## Status
 
-Early — built as a proof of concept. CI runs the full test suite on
+Early, but usable — version 1.0 is the first release I consider ready for other people. CI runs the full test suite on
 both Linux and Windows across two Node LTS lines on every push and PR
 (see the badge above). Published to npm as `adr-guard` (the short name
 `adr` was already taken by an unrelated package, and `adr-cli` by

@@ -4,3 +4,8 @@ dist/
 .adr/
 .DS_Store
 .env
+.env.*
+*.pem
+*.key
+*.tgz
+INTERVIEW_NOTES.md
